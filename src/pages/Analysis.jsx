@@ -595,8 +595,27 @@ export default function Analysis({ filteredTrades, dateLabel, acctLabel, dateRan
 
   // ─── Merge multiple saved statement rows into one tosData object ────────────
   function mergeStatements(rows) {
-    const allTrips    = rows.flatMap(r => r.data?.trips    || []);
-    const allEquity   = rows.flatMap(r => r.data?.equityCurve || [])
+    // Overlapping statements (e.g. a December statement reaching back into
+    // November) repeat trades. Keep a trade once across rows, but keep genuine
+    // identical trades within a single row (the max count seen in any one row).
+    const tripKey = t => [t.account, t.symbol, t.direction, t.entry_dt, t.exit_dt, t.entry, t.exit, t.qty, t.pnl].join('|');
+    const bestByKey = new Map();
+    rows.forEach(r => {
+      const local = new Map();
+      (r.data?.trips || []).forEach(t => {
+        const k = tripKey(t);
+        if (!local.has(k)) local.set(k, []);
+        local.get(k).push(t);
+      });
+      local.forEach((arr, k) => {
+        if (!bestByKey.has(k) || arr.length > bestByKey.get(k).length) bestByKey.set(k, arr);
+      });
+    });
+    const allTrips    = [...bestByKey.values()].flat();
+    // One equity point per account + date (later statements win)
+    const eqByKey = new Map();
+    rows.forEach(r => (r.data?.equityCurve || []).forEach(e => eqByKey.set(e.account + '|' + e.date, e)));
+    const allEquity   = [...eqByKey.values()]
       .sort((a, b) => new Date(a.date) - new Date(b.date));
     const symMap = {};
     allTrips.forEach(t => { symMap[t.symbol] = (symMap[t.symbol] || 0) + t.pnl; });
