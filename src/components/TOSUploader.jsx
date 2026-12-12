@@ -171,10 +171,16 @@ function parseTOS(csvText) {
     const mult = MULT[sym] || 1;
     if (!openPos[sym]) openPos[sym] = [];
 
-    if (fill.posEffect === 'TO OPEN') {
+    // TOS sometimes labels a closing fill 'TO OPEN' (seen from mid-Nov 2026).
+    // A fill against an existing opposite-direction position always reduces it
+    // (futures accounts net positions), so treat it as a close either way.
+    const oppDir = fill.side === 'BUY' ? 'short' : 'long';
+    const hasOpposite = openPos[sym].some(o => o.direction === oppDir);
+
+    if (fill.posEffect === 'TO OPEN' && !hasOpposite) {
       const dir = fill.side === 'BUY' ? 'long' : 'short';
       openPos[sym].push({ dt: fill.dt, price: fill.price, direction: dir });
-    } else if (fill.posEffect === 'TO CLOSE') {
+    } else {
       const dir = fill.side === 'BUY' ? 'short' : 'long';
       // Match by closest price (not FIFO) to handle hedged/overlapping positions
       const candidates = openPos[sym].map((o, i) => ({ o, i, diff: Math.abs(o.price - fill.price) })).filter(c => c.o.direction === dir);
